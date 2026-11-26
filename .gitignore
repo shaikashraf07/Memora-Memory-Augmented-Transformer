@@ -23,4 +23,13 @@ final.txt
 freebase-easy-latest/
 Babil/evals
 
-*.txt
+*.txt.venv/
+venv/
+data/
+outputs/
+__pycache__/
+*.pyc
+*.pt
+*.pth
+*.safetensors
+.env

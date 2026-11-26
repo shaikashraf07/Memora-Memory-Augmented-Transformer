@@ -1,0 +1,13 @@
+
+numpy
+transformers
+datasets
+einops
+matplotlib
+seaborn
+pandas
+requests
+tqdm
+beautifulsoup4
+tensorboard
+psutil

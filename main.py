@@ -665,6 +665,7 @@ def main():
         config.training.eval_every = args.eval_every
         config.training.save_every = args.save_every
         config.training.fp16 = args.fp16
+        config.training.num_workers = 0
         
         config.output_dir = args.output_dir
         config.checkpoint_dir = args.checkpoint_dir or os.path.join(args.output_dir, "checkpoints")
