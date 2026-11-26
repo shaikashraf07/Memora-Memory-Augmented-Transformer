@@ -1,249 +1,218 @@
+# Memora: Memory-Augmented Transformer Research
 
-# Memora: Memory-Augmented Transformers
+**Comparing a Vanilla Transformer, Titans neural memory, and Kronos continuous-thought training on language-modeling tasks.**
 
-Memora is an implementation of the Titans memory-augmented transformer architecture, exploring neural memory, segmented attention, and efficient processing of long sequences.
+[![Python](https://img.shields.io/badge/Python-3.11-blue)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/Framework-PyTorch-orange)](https://pytorch.org/)
+[![Dataset](https://img.shields.io/badge/Dataset-WikiText--2-informational)](https://huggingface.co/datasets/Salesforce/wikitext)
+[![Status](https://img.shields.io/badge/Status-Experimental-yellow)](#limitations-and-next-steps)
 
 ## Overview
 
-Memora extends the standard transformer architecture with a neural memory mechanism that retains information across sequence segments. It combines attention-based context processing with persistent memory to investigate how transformers can handle longer contexts efficiently.
+Memora is a PyTorch research and engineering project exploring how alternative transformer architectures process text, learn next-token predictions, and incorporate memory or continuous latent reasoning. It provides three selectable architectures, shared data-loading infrastructure, training and evaluation workflows, checkpointing, and visualization utilities.
 
-## Features
+The goal is to **implement and evaluate these architectures under a reproducible experimental setup**, rather than to claim that memory augmentation is inherently superior to a standard transformer.
 
-- **Segmented Attention:** Processes long sequences in smaller segments.
-- **Neural Memory:** Maintains and updates persistent memory across sequence segments.
-- **Sliding Window Attention:** Focuses attention on local context to reduce computational overhead.
-- **Configurable Architecture:** Supports customization of model dimensions, depth, attention heads, segment length, and memory settings.
-- **Attention Visualization:** Provides tools to inspect attention patterns, layer behavior, and memory activations.
-- **Model Evaluation:** Supports perplexity and loss evaluation, text generation, and comparative experiments.
-- **Long-Context Retrieval:** Includes a Needle-in-a-Haystack evaluation for testing information retrieval from extended contexts.
+### Architectures
 
-## Installation
+| Architecture | Implementation | Key idea | Training approach |
+|---|---|---|---|
+| **Vanilla Transformer** | `src/models/transformer_arch/vanilla_transformer.py` | Standard transformer baseline | Next-token language modeling |
+| **Titans** | `src/models/transformer_arch/titans_transformer.py`, `src/models/memory.py` | Neural-memory module integrated with attention; configurable segment processing | Next-token language modeling with memory enabled |
+| **Kronos** | `src/models/transformer_arch/kronos_transformer.py` | Continuous-thought tokens and a modified reasoning-span pathway | Coconut-style training strategy on selected spans |
 
-```bash
-git clone <repository-url>
-cd Memora
-pip install -r titans/requirements.txt
+Kronos uses a different training objective from the standard next-token baseline. Comparisons involving Kronos should account for this distinction.
+
+## Architecture and workflow
+
+```mermaid
+flowchart TD
+    A[WikiText-2 raw text] --> B[Tokenizer and sequence chunking]
+    B --> C[DataLoader and padding mask]
+    C --> D{Model selection}
+    D --> E[Vanilla Transformer]
+    D --> F[Titans + neural memory]
+    D --> G[Kronos + continuous-thought pathway]
+    E --> H[Trainer / optimization]
+    F --> H
+    G --> I[Coconut training strategy]
+    H --> J[Checkpoints and logs]
+    I --> J
+    J --> K[Validation and training plots]
 ```
 
-## Usage
+The evaluator calculates masked, token-weighted next-token cross-entropy, perplexity (`exp(loss)`), and next-token accuracy. Titans requires internal gradient computation during its memory forward pass, even during validation; evaluation therefore handles the memory architecture differently from an ordinary `no_grad` forward pass.
 
-### Training
+## Features implemented
 
-Train a model on WikiText-103 with neural memory and sliding window attention enabled.
+- Three selectable model architectures (`vanilla`, `titans`, `kronos`).
+- Configurable model dimension, transformer depth, attention heads, sequence length, and batch size.
+- Neural-memory integration and memory-gradient diagnostic checks for Titans.
+- WikiText-2 data download, tokenization, sequence batching, and ignored padding labels (`-100`).
+- CUDA-enabled training, model checkpointing, and training metrics visualization.
+- Validation loss, perplexity, next-token accuracy, and evaluated-token counts.
+- Additional comparison, attention visualization, and long-context evaluation scripts in the repository.
 
-```bash
-python main.py --mode train \
-  --dataset wikitext \
-  --wikitext_version 103 \
-  --data_path ./data \
-  --model_dim 512 \
-  --depth 12 \
-  --heads 8 \
-  --seq_length 1024 \
-  --batch_size 4 \
-  --val_batch_size 2 \
-  --gradient_accumulation 4 \
-  --fp16 \
-  --output_dir ./outputs/wikitext_model \
-  --learning_rate 3e-4 \
-  --use_memory \
-  --sliding_window
-```
-
-For GPU memory constraints, reduce the batch size or sequence length, enable mixed-precision training, or increase gradient accumulation.
-
-### Evaluation
-
-Evaluate a trained checkpoint using the validation dataset.
-
-```bash
-python main.py --mode eval \
-  --dataset wikitext \
-  --wikitext_version 103 \
-  --data_path ./data \
-  --checkpoint ./outputs/wikitext_model/checkpoints/best_model_10000.pt \
-  --val_batch_size 2
-```
-
-### Evaluation with Visualizations
-
-Generate evaluation metrics, text samples, and visualizations.
-
-```bash
-python3 evaluate_model_with_visualizations.py \
-  --checkpoint ./outputs/wikitext_model/checkpoints/best_model_10000.pt \
-  --model_dim 512 \
-  --depth 12 \
-  --heads 8 \
-  --use_memory \
-  --vis_all \
-  --dataset wikitext \
-  --data_path ./data \
-  --wikitext_version 103 \
-  --num_gen_samples 5 \
-  --temperature 0.7
-```
-
-The evaluation outputs include:
-
-- Validation loss and perplexity
-- Generated text samples
-- Attention pattern visualizations
-- Memory activation and usage visualizations
-- Generation animations
-- Evaluation reports in JSON and human-readable formats
-
-### Text Generation
-
-Generate text from a trained checkpoint using a prompt.
-
-```bash
-python main.py --mode generate \
-  --checkpoint ./outputs/wikitext_model/checkpoints/best_model_10000.pt \
-  --prompt "Once upon a time" \
-  --max_length 100 \
-  --temperature 0.8 \
-  --top_k 50 \
-  --top_p 0.9
-```
-
-### Model Comparison
-
-Compare the memory-augmented architecture against a standard transformer.
-
-```bash
-python compare_models.py \
-  --dim 512 \
-  --depth 6 \
-  --heads 8 \
-  --segment-len 512 \
-  --batch-size 16 \
-  --steps 5000 \
-  --eval-interval 500 \
-  --dataset wikitext \
-  --output-dir ./outputs/model_comparison
-```
-
-The comparison covers training metrics, inference performance, memory usage, and text generation quality.
-
-### Needle-in-a-Haystack Evaluation
-
-Test whether the model can retrieve specific information embedded in a larger context.
-
-```bash
-python3 simple_needle_test.py \
-  --checkpoint ./outputs/checkpoints/final_562.pt \
-  --tokenizer distilgpt2 \
-  --model_dim 256 \
-  --depth 6 \
-  --heads 8 \
-  --dim_head 64 \
-  --segment_len 512 \
-  --max_context_len 512 \
-  --needle "Donald Trump is Blonde" \
-  --haystack_dir ./haystack \
-  --retrieval_question "How does Donald Trump look" \
-  --output_dir ./simple_test_results \
-  --temperature 0.7 \
-  --top_p 0.9 \
-  --top_k 50
-```
-
-The test measures the model's ability to retrieve relevant information from a supplied context in response to a query.
-
-## Architecture
-
-Memora combines transformer layers, segmented attention, and a persistent neural memory mechanism.
-
-### Transformer Backbone
-
-The transformer backbone consists of multi-head attention and feedforward layers. It provides contextual representations for input tokens.
-
-### Segmented Attention
-
-Input sequences are processed in segments rather than as a single, unbounded sequence. This allows attention computation to be organized around manageable portions of the input.
-
-### Neural Memory
-
-The memory component maintains information across processing steps and provides relevant stored representations to the model. Its update mechanism uses a surprise signal, with momentum and forgetting mechanisms to regulate memory updates.
-
-### Positional Embeddings
-
-Continuous axial positional embeddings represent token positions across extended sequences.
-
-## Attention and Memory Visualization
-
-Memora includes visualization tools for inspecting the model's internal behavior:
-
-- **Attention Patterns:** Examine token-to-token attention relationships.
-- **Attention Head Analysis:** Compare the behavior of individual attention heads.
-- **Layer Analysis:** Inspect attention behavior across transformer layers.
-- **Memory Activations:** Examine memory usage and update patterns.
-- **Generation Animations:** Observe attention patterns during autoregressive generation.
-
-## Project Structure
+## Project structure
 
 ```text
-Memora/
+Memora-Memory-Augmented-Transformer/
 ├── main.py
-├── compare_models.py
-├── evaluate_model_with_visualizations.py
-├── simple_needle_test.py
-└── titans/
-    ├── config.py
-    ├── models/
-    │   ├── attention.py
-    │   ├── memory.py
-    │   ├── transformer.py
-    │   └── utils.py
-    ├── data/
-    │   └── dataloader.py
-    ├── training/
-    │   ├── trainer.py
-    │   ├── utils.py
-    │   └── metrics.py
-    ├── visualizations/
-    │   ├── plots.py
-    │   ├── attention_viz.py
-    │   └── comparison_plots.py
-    ├── evaluation/
-    └── requirements.txt
+├── download_wikitext.py
+├── requirements.txt
+├── benchmark_results.md
+├── src/
+│   ├── config.py
+│   ├── data/
+│   ├── models/
+│   │   ├── memory.py
+│   │   └── transformer_arch/
+│   │       ├── vanilla_transformer.py
+│   │       ├── titans_transformer.py
+│   │       └── kronos_transformer.py
+│   ├── training/
+│   │   ├── trainer.py
+│   │   └── metrics.py
+│   ├── evaluation/
+│   └── visualizations/
+├── results/
+│   ├── vanilla_training.png
+│   ├── titans_training.png
+│   └── kronos_training.png
+├── test_loss.py
+└── test_wikitext.py
 ```
 
-## Configuration
+`data/`, `outputs/`, local virtual environments, and large checkpoint files are intentionally excluded from version control. The `results/` directory contains selected plots intended for the repository.
 
-Model and training parameters can be configured through command-line arguments and `titans/config.py`.
+## Setup (Windows PowerShell)
 
-| Parameter | Description |
-|---|---|
-| `model_dim` | Hidden dimension of the model |
-| `depth` | Number of transformer layers |
-| `heads` | Number of attention heads |
-| `segment_len` | Number of tokens in each segment |
-| `use_memory` | Enables the neural memory component |
-| `batch_size` | Number of samples processed per training batch |
-| `learning_rate` | Optimizer learning rate |
-| `warmup_steps` | Number of learning-rate warmup steps |
-| `fp16` | Enables mixed-precision training |
-| `label_smoothing` | Controls label smoothing during training |
+### 1. Clone and create a virtual environment
 
-Refer to `titans/config.py` and the command-line argument definitions for the available settings.
+```powershell
+git clone https://github.com/shaikashraf07/Memora-Memory-Augmented-Transformer.git
+cd Memora-Memory-Augmented-Transformer
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
 
-## Datasets
+Use Python 3.11 for the environment used during the experiments.
 
-Memora supports:
+### 2. Install dependencies
 
-- **WikiText-2:** A language modeling dataset for smaller-scale experiments.
-- **WikiText-103:** A larger language modeling dataset for long-context experiments.
-- **Custom Text Datasets:** Text data supplied through the project's data-loading utilities.
+Install a suitable PyTorch build for your CPU or NVIDIA CUDA setup, following the [official PyTorch installation instructions](https://pytorch.org/get-started/locally/), then install the project dependencies:
 
-## Evaluation and Analysis
+```powershell
+python -m pip install -r requirements.txt
+```
 
-The evaluation scripts support analysis across several dimensions:
+Check the active interpreter and device:
 
-- **Language Modeling:** Validation loss and perplexity.
-- **Generation:** Text samples produced under configurable sampling parameters.
-- **Efficiency:** Training speed, inference latency, and memory consumption.
-- **Memory Behavior:** Memory activations and update patterns.
-- **Architecture Comparison:** Comparative evaluation of memory-augmented and standard transformer models.
-- **Context Retrieval:** Needle-in-a-Haystack testing for information retrieval.
+```powershell
+python -c "import sys, torch; print(sys.executable); print(torch.__version__); print('CUDA available:', torch.cuda.is_available())"
+```
+
+The initial experiments were run with Python 3.11.9 and CUDA-enabled PyTorch on an NVIDIA RTX 3050 Laptop GPU (6 GB VRAM).
+
+### 3. Download WikiText-2
+
+```powershell
+python download_wikitext.py
+```
+
+The script downloads `Salesforce/wikitext` (`wikitext-2-raw-v1`) into:
+
+```text
+data/wikitext2/wiki.train.tokens
+data/wikitext2/wiki.valid.tokens
+data/wikitext2/wiki.test.tokens
+```
+
+The default tokenizer used in these experiments is `bert-base-uncased`. Perplexity is tokenizer-dependent, so results should be compared only under matching tokenization and evaluation conventions.
+
+## Reproduce the initial WikiText-2 experiments
+
+These examples use a small configuration selected for functional verification on a 6 GB laptop GPU: **model dimension 64, depth 1, context length 64, batch size 2**, with **30 training steps**. These are smoke experiments, not converged-model benchmarks.
+
+### Vanilla Transformer
+
+```powershell
+python main.py --mode train --model_type vanilla --dataset wikitext --wikitext_version 2 --data_path .\data\wikitext2 --model_dim 64 --depth 1 --heads 8 --seq_length 64 --val_seq_length 64 --batch_size 2 --val_batch_size 2 --max_steps 30 --max_epochs 5 --warmup_steps 5 --eval_every 30 --save_every 30 --output_dir .\outputs\wikitext_vanilla_30
+```
+
+### Titans with neural memory
+
+```powershell
+python main.py --mode train --model_type titans --use_memory --dataset wikitext --wikitext_version 2 --data_path .\data\wikitext2 --model_dim 64 --depth 1 --heads 2 --dim_head 32 --segment_len 64 --seq_length 64 --val_seq_length 64 --batch_size 2 --val_batch_size 2 --max_steps 30 --max_epochs 5 --warmup_steps 5 --eval_every 30 --save_every 30 --output_dir .\outputs\wikitext_titans_30
+```
+
+### Kronos continuous-thought model
+
+```powershell
+python main.py --mode train --model_type kronos --dataset wikitext --wikitext_version 2 --data_path .\data\wikitext2 --model_dim 64 --depth 1 --heads 2 --dim_head 32 --seq_length 64 --val_seq_length 64 --batch_size 2 --val_batch_size 2 --max_steps 30 --max_epochs 5 --warmup_steps 5 --eval_every 30 --save_every 30 --output_dir .\outputs\wikitext_kronos_30
+```
+
+Training produces checkpoints and `training_metrics.png` under each output directory. The project may perform more than one full validation pass at the end of training; this is a known efficiency improvement opportunity.
+
+## Preliminary experimental results
+
+The table below reports **short, three-step pipeline-verification experiments**, not fair or converged performance benchmarks. Results are shown to establish that training and evaluation executed end to end.
+
+| Architecture | Training steps | Validation loss | Validation perplexity | Next-token accuracy | Evaluated tokens |
+|---|---:|---:|---:|---:|---:|
+| Vanilla Transformer | 3-step evaluation tested | Not recorded here | Not recorded here | Not recorded here | — |
+| Titans + neural memory | 3 | **10.2884** | **29,389.05** | **0.0230%** | 234,927 |
+| Kronos | 3 | **10.2969** | **29,639.36** | **0.0085%** | 234,927 |
+
+**Interpretation:** The models were initialized with small configurations and trained for too few steps to learn meaningful language-modeling distributions. High perplexity and low accuracy are expected at this stage. The numerical difference between Titans and Kronos **does not demonstrate an architectural advantage**. Random initialization, differing training objectives, and lack of repeated seeded runs prevent causal conclusions.
+
+The Kronos three-step validation values above were collected before the subsequent training-bookkeeping correction. A fresh, consistently configured run is required for publishable comparisons. The actual 30-step validation figures have not been independently recorded in this table.
+
+### Titans neural-memory gradient check
+
+A targeted training diagnostic found **18 parameters categorized as memory parameters**, and displayed nonzero gradient magnitudes for memory components including `to_query`, `to_out`, and layers of the memory MLP. This verifies gradient propagation through sampled memory components during training; it **does not** establish a memory-related performance gain or correct cross-batch persistence.
+
+## Training visualizations
+
+The following plots were generated during the 30-step WikiText-2 experiments and copied into `results/`.
+
+### Vanilla Transformer
+
+![Vanilla Transformer training metrics](results/vanilla_training.png)
+
+### Titans with neural memory
+
+![Titans training metrics](results/titans_training.png)
+
+### Kronos
+
+![Kronos training metrics](results/kronos_training.png)
+
+*Plots illustrate training behavior and diagnostic execution. They should not be interpreted as statistically significant comparisons without controlled reruns.*
+
+## Validation and reproducibility notes
+
+- Language modeling uses next-token targets, with padding labels masked by `-100`.
+- Reported validation loss is averaged over valid target tokens; perplexity is calculated from that aggregate loss.
+- Validation loss for conventional perplexity is calculated without label smoothing.
+- A common sequence length, tokenizer, dataset split, and evaluation protocol are required for meaningful comparisons.
+- Kronos' Coconut-style objective operates on modified reasoning spans. Its training metrics and standard next-token validation metrics represent different tasks unless target alignment and objective equivalence are verified.
+- The code includes separate model comparison and needle-in-a-haystack utilities, but results from those evaluations are **not claimed** here.
+
+## Limitations and next steps
+
+1. **Longer controlled training:** compare equally sized or parameter-matched models for a fixed optimizer-update and token budget, with multiple seeds.
+2. **Kronos target alignment:** verify the semantic mapping between continuous-thought positions and original suffix tokens, not only tensor shapes.
+3. **Memory ablations:** compare Titans with and without neural memory, and measure long-context retrieval rather than relying on short-sequence perplexity alone.
+4. **Efficiency profiling:** collect training throughput, peak CUDA memory, and inference latency.
+5. **Evaluation efficiency:** avoid redundant full-validation passes and document exact environment versions.
+
+## Tech stack
+
+Python · PyTorch · Hugging Face Transformers and Datasets · Einops · NumPy · Matplotlib · CUDA · Git/GitHub
+
+## Repository
+
+[Memora-Memory-Augmented-Transformer](https://github.com/shaikashraf07/Memora-Memory-Augmented-Transformer)
+
+This repository documents an experimental implementation and its preliminary verification results. It is not presented as a production-ready language model.
